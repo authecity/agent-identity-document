@@ -7,7 +7,7 @@
     "start": "node server.ts"
   },
   "dependencies": {
-    "@knownas/verify": "file:../../typescript",
+    "knownas-verify": "file:../../typescript",
     "@modelcontextprotocol/sdk": "^1.32.0",
     "express": "^5.1.0",
     "zod": "^3.25.0"

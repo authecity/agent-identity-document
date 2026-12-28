@@ -31,7 +31,7 @@ cards, Web Bot Auth, the Agent Name Service).
 | [`schema/agent-identity-document.schema.json`](schema/agent-identity-document.schema.json) | JSON Schema (2020-12) for version 1 | Apache-2.0 |
 | [`examples/`](examples/) | Valid documents: active, suspended | Apache-2.0 |
 | [`python/`](python/) | `knownas-verify`, the verifier library for Python: reads an identity's public record and reports each check, never a trust flag | Apache-2.0 |
-| [`typescript/`](typescript/) | `@knownas/verify`, the same library for TypeScript and Node: one contract, the same fixtures and expected results | Apache-2.0 |
+| [`typescript/`](typescript/) | `knownas-verify`, the same library for TypeScript and Node: one contract, the same fixtures and expected results | Apache-2.0 |
 | [`tests/`](tests/) | Recorded fixtures and the expected result for each, shared by every implementation of the verifier | Apache-2.0 |
 | [`integrations/`](integrations/) | Worked examples that refuse unverified agents: a FastAPI dependency, an Express middleware, an MCP server | Apache-2.0 |
 | [`interop/`](interop/) | The reproducible interop run against Cloudflare's `web-bot-auth` verifier | Apache-2.0 |
@@ -67,7 +67,7 @@ Nothing needs installing. The IETF's [Author Tools](https://author-tools.ietf.or
 accept kramdown-rfc Markdown and return XML, text and HTML, and run `idnits`.
 
 1. Open <https://author-tools.ietf.org/>, upload
-   `draft/draft-alla-agent-identity-document-01.md`, and download the
+   `draft/draft-alla-agent-identity-document-02.md`, and download the
    generated **XML (v3)** and **text**. Fix anything `idnits` reports.
 2. Go to <https://datatracker.ietf.org/submit/>, upload the XML, confirm the
    author details, and click the confirmation link that arrives by e-mail.
@@ -91,7 +91,7 @@ accept kramdown-rfc Markdown and return XML, text and HTML, and run `idnits`.
    standards body adopts the format.
 
 To render locally instead: `gem install kramdown-rfc` and
-`pip install xml2rfc`, then `kdrfc draft/draft-alla-agent-identity-document-01.md`.
+`pip install xml2rfc`, then `kdrfc draft/draft-alla-agent-identity-document-02.md`.
 
 ## Status
 

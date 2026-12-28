@@ -1,5 +1,5 @@
 {
-  "description": "A document that names another host and adds a member the schema does not allow: both are reported invalid, and the published status is still read.",
+  "description": "A document that names another host and has a homepage that is not https: both are reported invalid, and the published status is still read.",
   "subject": "carol.knownas.dev",
   "now": "2026-10-14T12:00:00Z",
   "responses": {
@@ -15,7 +15,7 @@
           "web": "https://carol.knownas.dev",
           "manifest": "https://carol.knownas.dev/.well-known/agent-identity.json"
         },
-        "trusted": true,
+        "homepage": "http://carol.example",
         "owner": {
           "verifications": [],
           "standing": { "account_since": "2026-10-01", "status": "active" }

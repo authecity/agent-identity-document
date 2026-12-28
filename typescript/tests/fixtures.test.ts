@@ -43,3 +43,31 @@ test("the bundled schema is the repository's schema", () => {
   const root = JSON.parse(readFileSync(`${REPO}schema/agent-identity-document.schema.json`, "utf8"));
   assert.deepEqual(bundled, root);
 });
+
+const read = (name: string, change: (body: any) => void = () => {}) => {
+  const fixture = structuredClone(loadFixture(name)) as any;
+  change(fixture.responses[`https://${fixture.subject}/.well-known/agent-identity.json`].body);
+  return verifyIdentity(fixture.subject, { fetcher: recorded(fixture), now: fixtureClock(fixture) });
+};
+
+test("unknown members change no check and no summary", async () => {
+  const [plain, grown] = [await read("active"), await read("unknown-members")];
+  assert.deepEqual(grown.unrecognised_members, ["another_future_member", "x_future_member"]);
+  assert.deepEqual(plain.unrecognised_members, []);
+  // The first check states the document's size, which does differ.
+  assert.deepEqual(grown.checks.slice(1), plain.checks.slice(1));
+  assert.deepEqual(summarise(grown), summarise(plain));
+});
+
+for (const [name, place] of [["active", "endpoints"], ["active", "contact"], ["suspended", null]] as const) {
+  test(`the closed objects stay closed: ${place ?? "the suspended document"}`, async () => {
+    const plain = await read(name);
+    const v = await read(name, (body) => {
+      (place === null ? body : body[place]).x_future_member = "https://x.example";
+    });
+    assert.equal(v.check("document.schema")?.outcome, "invalid");
+    assert.equal(v.status, plain.status);
+    assert.deepEqual(v.outcomes("owner."), plain.outcomes("owner."));
+    assert.deepEqual(v.unrecognised_members, place === null ? ["x_future_member"] : []);
+  });
+}

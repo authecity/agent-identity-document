@@ -1,7 +1,7 @@
 name: Release packages
 
-# Publishes knownas-verify (PyPI) and @knownas/verify (npm) from a tag, with
-# no token stored anywhere: both registries trust this workflow through
+# Publishes knownas-verify to PyPI and to npm from a tag, with no token
+# stored anywhere: both registries trust this workflow through
 # GitHub's OIDC identity (PyPI trusted publishing, npm trusted publishing).
 #
 #   git tag packages-v0.2.0 && git push origin packages-v0.2.0
@@ -9,6 +9,7 @@ name: Release packages
 # The tag's version must equal both packages' versions, and both test suites
 # must pass, before either registry is touched. The two packages share one
 # version because they share one contract and one set of expected results.
+# npm's first version is published by hand: see CONTRIBUTING.md.
 on:
   push:
     tags: ["packages-v*"]
@@ -61,6 +62,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
+      contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
@@ -82,6 +84,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: npm
     permissions:
+      contents: read
       id-token: write
     defaults:
       run:
@@ -92,12 +95,28 @@ jobs:
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
+      # npm's first version is published by hand, and a failed release may be
+      # run again: a version already there is left alone.
+      - name: Is this version already on npm?
+        id: npm
+        run: |
+          version="${GITHUB_REF_NAME#packages-v}"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/knownas-verify/$version")
+          echo "knownas-verify $version on npm: HTTP $code"
+          case "$code" in
+            200) echo "publish=no" >> "$GITHUB_OUTPUT" ;;
+            404) echo "publish=yes" >> "$GITHUB_OUTPUT" ;;
+            *) echo "npm did not answer clearly; run this job again" >&2; exit 1 ;;
+          esac
       # Trusted publishing needs a recent npm CLI; Node's bundled one may lag.
       - name: Update npm
+        if: steps.npm.outputs.publish == 'yes'
         run: npm install -g npm@latest
       - name: Build
+        if: steps.npm.outputs.publish == 'yes'
         run: |
           npm ci
           npm run build
       - name: Publish
+        if: steps.npm.outputs.publish == 'yes'
         run: npm publish --access public

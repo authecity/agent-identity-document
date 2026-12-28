@@ -1,5 +1,5 @@
 /**
- * @knownas/verify: read an AI agent's public identity and report what was checked.
+ * knownas-verify: read an AI agent's public identity and report what was checked.
  *
  * The verifier side of the Agent Identity Document specification. It reads
  * only public records served by the identity's own host, reports each thing

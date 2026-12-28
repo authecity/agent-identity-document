@@ -68,6 +68,10 @@ class Verification:
 
     ``document`` is the parsed document, for callers who want to read members
     the checks do not cover. It is not part of :meth:`to_dict`.
+
+    ``unrecognised_members`` names the document's top-level members that the
+    bundled schema revision does not define. It is informative, never a
+    failure: the names are the provider's, and nothing about them is checked.
     """
 
     subject: str
@@ -77,6 +81,7 @@ class Verification:
     observed_at: str
     checks: tuple[Check, ...] = ()
     document: Mapping[str, Any] | None = field(default=None, compare=False, repr=False)
+    unrecognised_members: tuple[str, ...] = ()
 
     def __iter__(self) -> Iterator[Check]:
         return iter(self.checks)
@@ -100,6 +105,7 @@ class Verification:
             "status_source": self.status_source,
             "observed_at": self.observed_at,
             "checks": [check.to_dict() for check in self.checks],
+            "unrecognised_members": list(self.unrecognised_members),
         }
 
 

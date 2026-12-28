@@ -3,8 +3,11 @@ rule broke rather than which byte differs."""
 
 from __future__ import annotations
 
+import copy
 import json
 from datetime import UTC, datetime
+
+import pytest
 
 from conftest import REPO, fixture_clock, load_fixture, recorded
 from knownas_verify import (
@@ -14,6 +17,7 @@ from knownas_verify import (
     VerificationFailed,
     assert_verified,
     require,
+    summarise,
     verify_identity,
 )
 from knownas_verify.identity import provider_of
@@ -158,3 +162,30 @@ def test_the_bundled_schema_is_the_repositorys_schema() -> None:
     bundled = (package / "agent-identity-document.schema.json").read_text(encoding="utf-8")
     root = (REPO / "schema" / "agent-identity-document.schema.json").read_text(encoding="utf-8")
     assert json.loads(bundled) == json.loads(root)
+
+
+def test_unknown_members_change_no_check_and_no_summary() -> None:
+    plain, grown = run("active"), run("unknown-members")
+    assert grown.unrecognised_members == ("another_future_member", "x_future_member")
+    assert plain.unrecognised_members == ()
+    # The first check states the document's size, which does differ.
+    assert grown.checks[1:] == plain.checks[1:]
+    assert grown.check("document.fetched").outcome == "verified"
+    assert summarise(grown) == summarise(plain)
+
+
+@pytest.mark.parametrize(
+    ("name", "place"),
+    [("active", "endpoints"), ("active", "contact"), ("suspended", None)],
+)
+def test_the_closed_objects_stay_closed_and_the_rest_is_still_read(name, place) -> None:
+    fixture = copy.deepcopy(load_fixture(name))
+    url = f"https://{fixture['subject']}/.well-known/agent-identity.json"
+    body = fixture["responses"][url]["body"]
+    (body if place is None else body[place])["x_future_member"] = "https://x.example"
+    v = verify_identity(fixture["subject"], fetcher=recorded(fixture), now=fixture_clock(fixture))
+    plain = run(name)
+    assert v.check("document.schema").outcome == "invalid"
+    assert v.status == plain.status
+    assert v.outcomes("owner.") == plain.outcomes("owner.")
+    assert v.unrecognised_members == (("x_future_member",) if place is None else ())

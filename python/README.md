@@ -25,7 +25,7 @@ for line in summarise(v):
     print(line)
 # alice.knownas.dev is active, as published by knownas.dev.
 # Owner's email address was checked 2026-09-21.
-# Owner controls acme.example, checked 2026-10-02, renews 2026-11-01.
+# Owner controls the domain name acme.example, checked 2026-10-02, renews 2026-11-01.
 # Account since 2026-09-21, active.
 # 2 active keys published.
 ```
@@ -41,6 +41,11 @@ All of it public, all served by the identity's own host over HTTPS:
 | `keys.directory` | The Web Bot Auth key directory at `/.well-known/http-message-signatures-directory` |
 | `platform.statement` | The provider's signed statement about the document, reported `absent` until providers serve one |
 
+Members the bundled schema revision does not define are ignored, as the
+specification requires. `v.unrecognised_members` lists the top-level ones by
+name, for information only: nothing about them is checked, and they never
+appear in `summarise`.
+
 It never reads a status file or badge that summarises the document, never
 reads the A2A agent card, and never connects to the agent's endpoints.
 
@@ -48,7 +53,7 @@ reads the A2A agent card, and never connects to the agent's endpoints.
 
 `verify_request` checks an HTTP request signed under Web Bot Auth (HTTP
 Message Signatures, RFC 9421, as profiled by
-`draft-ietf-webbotauth-httpsig-protocol-00`), then reads the signer's
+`draft-ietf-webbotauth-httpsig-protocol-01`), then reads the signer's
 identity as above:
 
 ```python
@@ -65,6 +70,19 @@ v.check("request.agent")       # which Signature-Agent member the signature cove
 v.check("request.signature")   # verified | invalid | unverified, with the label, key and covered components
 require(v, "request.signature", "owner.domain")
 ```
+
+Which `Signature-Agent` values name an identity:
+
+- the URL of the signer's key directory,
+  `https://<host>/.well-known/http-message-signatures-directory`. This is
+  what revision -01 of the protocol draft has an agent send, and it is
+  fetched as sent;
+- a bare origin, `https://<host>`, which revision -00 resolved to that same
+  directory and deployed signers still send. It is read that way, and
+  `request.agent` says so;
+- nothing else. A key set at another path names no identity, and a member
+  that carries parameters (`;type=...`) is ignored, as -01 requires. Both
+  are `unverified`.
 
 What it makes binding: the key is looked up by the **(URL, key) pair**, from
 the directory of the `Signature-Agent` member the signature covers, never by

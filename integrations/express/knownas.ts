@@ -12,14 +12,14 @@
  * - 403 when a check the route names is not `verified`, naming each one.
  *
  * The verified identity is on `res.locals.identity`. Copy this file into your
- * project; it is an example, not a package. It needs `@knownas/verify` and
+ * project; it is an example, not a package. It needs `knownas-verify` and
  * `express`. Behind a reverse proxy, set Express's `trust proxy` so
  * `req.protocol` and the Host the signature covers are the ones the agent
  * used.
  */
 
 import type { NextFunction, Request as ExpressRequest, RequestHandler, Response as ExpressResponse } from "express";
-import { Request, type Fetcher, type Verification, verifyRequest } from "@knownas/verify";
+import { Request, type Fetcher, type Verification, verifyRequest } from "knownas-verify";
 
 export interface KnownasVerifyOptions {
   /** Check names the route depends on beyond the signature, e.g. `"owner.domain"`. */

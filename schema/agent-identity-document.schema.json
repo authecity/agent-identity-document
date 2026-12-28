@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://knownas.dev/schemas/agent-identity-document/1.json",
+  "$id": "https://knownas.dev/schemas/agent-identity-document/1.1.json",
   "title": "Agent Identity Document, version 1",
-  "description": "The JSON document an identity provider serves at https://<identity-hostname>/.well-known/agent-identity.json (legacy path: /.well-known/agent.json). Derived from the knownAs.dev reference implementation. A suspended identity publishes only version, status and fqdn.",
+  "description": "The JSON document an identity provider serves at https://<identity-hostname>/.well-known/agent-identity.json (legacy path: /.well-known/agent.json). Derived from the knownAs.dev reference implementation. A suspended identity publishes only version, status and fqdn. Objects without additionalProperties: false may gain members in a later revision; a relying party ignores members it does not understand.",
   "oneOf": [
     { "$ref": "#/$defs/suspended" },
     { "$ref": "#/$defs/published" }
@@ -75,8 +75,7 @@
           "additionalProperties": { "allOf": [{ "$ref": "#/$defs/text" }], "maxLength": 200 }
         }
       },
-      "required": ["version", "name", "status", "fqdn", "endpoints"],
-      "additionalProperties": false
+      "required": ["version", "name", "status", "fqdn", "endpoints"]
     },
     "owner": {
       "type": "object",
@@ -92,12 +91,10 @@
             "account_since": { "type": "string", "format": "date" },
             "status": { "const": "active" }
           },
-          "required": ["account_since", "status"],
-          "additionalProperties": false
+          "required": ["account_since", "status"]
         }
       },
-      "required": ["verifications", "standing"],
-      "additionalProperties": false
+      "required": ["verifications", "standing"]
     },
     "check": {
       "type": "object",
@@ -109,8 +106,7 @@
         "verifier": { "type": "string" },
         "expires_at": { "type": "string", "format": "date-time" }
       },
-      "required": ["type", "verified_at"],
-      "additionalProperties": false
+      "required": ["type", "verified_at"]
     }
   }
 }

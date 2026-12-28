@@ -52,6 +52,7 @@ export interface VerificationInit {
   observed_at: string;
   checks?: readonly Check[];
   document?: Record<string, unknown> | null;
+  unrecognised_members?: readonly string[];
 }
 
 /** What was checked about one subject, and when. `status` is the document's
@@ -66,6 +67,10 @@ export class Verification {
   readonly checks: readonly Check[];
   /** The parsed document, for members the checks do not cover. Not in `toJSON`. */
   readonly document: Record<string, unknown> | null;
+  /** The document's top-level members that the bundled schema revision does
+   * not define. Informative, never a failure: the names are the provider's,
+   * and nothing about them is checked. */
+  readonly unrecognised_members: readonly string[];
 
   constructor(init: VerificationInit) {
     this.subject = init.subject;
@@ -75,6 +80,7 @@ export class Verification {
     this.observed_at = init.observed_at;
     this.checks = init.checks ?? [];
     this.document = init.document ?? null;
+    this.unrecognised_members = init.unrecognised_members ?? [];
   }
 
   /** The check called `name`, or `undefined` if the library did not run it. */
@@ -94,6 +100,7 @@ export class Verification {
     status_source: string;
     observed_at: string;
     checks: Check[];
+    unrecognised_members: string[];
   } {
     return {
       subject: this.subject,
@@ -102,6 +109,7 @@ export class Verification {
       status_source: this.status_source,
       observed_at: this.observed_at,
       checks: [...this.checks],
+      unrecognised_members: [...this.unrecognised_members],
     };
   }
 }

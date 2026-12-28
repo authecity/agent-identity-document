@@ -41,6 +41,11 @@ All of it public, all served by the identity's own host over HTTPS:
 | `keys.directory` | The Web Bot Auth key directory at `/.well-known/http-message-signatures-directory` |
 | `platform.statement` | The provider's signed statement about the document, reported `absent` until providers serve one |
 
+Members the bundled schema revision does not define are ignored, as the
+specification requires. `v.unrecognised_members` lists the top-level ones by
+name, for information only: nothing about them is checked, and they never
+appear in `summarise`.
+
 It never reads a status file or badge that summarises the document, never
 reads the A2A agent card, and never connects to the agent's endpoints.
 

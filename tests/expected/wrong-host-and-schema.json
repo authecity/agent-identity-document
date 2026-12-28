@@ -9,13 +9,13 @@
       {
         "name": "document.fetched",
         "outcome": "verified",
-        "detail": "HTTPS, 200, application/json, 298 B",
+        "detail": "HTTPS, 200, application/json, 317 B",
         "source": "https://carol.knownas.dev/.well-known/agent-identity.json"
       },
       {
         "name": "document.schema",
         "outcome": "invalid",
-        "detail": "does not match agent-identity-document.schema.json v1.0.1-draft"
+        "detail": "does not match agent-identity-document.schema.json v1.1.0-draft"
       },
       {
         "name": "document.host",
@@ -39,7 +39,8 @@
         "detail": "HTTP 500",
         "source": "https://carol.knownas.dev/.well-known/agent-identity-statement.jws"
       }
-    ]
+    ],
+    "unrecognised_members": []
   },
   "summary": [
     "carol.knownas.dev is active, as published by knownas.dev.",

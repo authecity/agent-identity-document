@@ -24,7 +24,8 @@
         "detail": "no signed statement is served for this document yet",
         "source": "https://nobody.knownas.dev/.well-known/agent-identity-statement.jws"
       }
-    ]
+    ],
+    "unrecognised_members": []
   },
   "summary": [
     "No identity is published at nobody.knownas.dev."

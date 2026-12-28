@@ -14,7 +14,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 export const USER_AGENT = `knownas-verify/${VERSION} (+https://github.com/authecity/agent-identity-document)`;
 
 /** A hostname as the Agent Identity Document schema defines it. */

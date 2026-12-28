@@ -24,7 +24,8 @@
         "detail": "no signed statement is served for this document yet",
         "source": "https://dave.knownas.dev/.well-known/agent-identity-statement.jws"
       }
-    ]
+    ],
+    "unrecognised_members": []
   },
   "summary": [
     "dave.knownas.dev could not be read (301 to https://example.org/; redirects are not followed).",

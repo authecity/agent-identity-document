@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-28 (readers ignore members they do not understand; schema 1.1)
+
+- `spec/`: a relying party MUST ignore any member it does not understand, at
+  any depth. Until now the text said this only of unknown check *types*. A
+  provider MUST NOT give an existing member a new meaning without a new
+  `version`, and MUST NOT add members to `endpoints`, `contact` or the
+  suspended document.
+- `schema/`: `$id` is now `.../agent-identity-document/1.1.json`. The
+  published document, `owner`, `standing` and each check are open
+  (`additionalProperties: false` removed). `endpoints`, `contact` and the
+  suspended form stay closed. Every defined member is validated as strictly
+  as before, `version` stays `"1"`, and every document valid under the
+  earlier schema is valid under this one.
+- **If you copied the earlier schema and validate against it strictly,**
+  update it: a document that carries a later member would fail there.
+- `python/`, `typescript/`: 0.2.0, bundling this schema. The result gains
+  `unrecognised_members`, the names of the top-level members this revision
+  does not define. It is informative, never a failure, and never in
+  `summarise`. Neither package had been published before this, so no strict
+  reader was ever released.
+- `tests/`: a fixture with unknown members at four depths. The
+  `wrong-host-and-schema` fixture now breaks the schema with an `http`
+  homepage, because the unknown member it used before is allowed.
+- Not changed here: the Internet-Draft source. The same paragraphs are
+  queued for `-03`.
+
 ## 2026-11-15 (the verifier follows protocol draft -01)
 
 - `python/`, `typescript/`: `verify_request` / `verifyRequest` follow

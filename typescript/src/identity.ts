@@ -33,7 +33,7 @@ export const DIRECTORY_PATH = "/.well-known/http-message-signatures-directory";
 export const STATEMENT_PATH = "/.well-known/agent-identity-statement.jws";
 
 /** The specification tag whose schema this package bundles. */
-export const SCHEMA_TAG = "v1.0.1-draft";
+export const SCHEMA_TAG = "v1.1.0-draft";
 
 export const DOCUMENT_MEDIA_TYPE = "application/json";
 export const DIRECTORY_MEDIA_TYPE = "application/http-message-signatures-directory+json";
@@ -49,20 +49,25 @@ export const MAX_DIRECTORY_KEYS = 16;
 
 export const SCHEMA_URL = new URL("../schema/agent-identity-document.schema.json", import.meta.url);
 
+let schema: Record<string, unknown> | undefined;
 let validator: ((data: unknown) => boolean) | undefined;
+
+function bundledSchema(): Record<string, unknown> {
+  schema ??= JSON.parse(readFileSync(SCHEMA_URL, "utf8")) as Record<string, unknown>;
+  return schema;
+}
 
 type AjvLike = new (options: object) => { compile(schema: object): (data: unknown) => boolean };
 
 function schemaValidator(): (data: unknown) => boolean {
   if (validator === undefined) {
-    const schema = JSON.parse(readFileSync(SCHEMA_URL, "utf8")) as object;
     // Formats are not asserted, as in the Python implementation (jsonschema
     // without a format checker); the dates the checks use are parsed there.
     // ajv ships CommonJS; `createRequire` keeps the import ESM-clean.
     const load = createRequire(import.meta.url);
     const Ajv2020 = load("ajv/dist/2020.js") as AjvLike;
     const ajv = new Ajv2020({ strict: false, validateFormats: false, allErrors: false });
-    validator = ajv.compile(schema) as (data: unknown) => boolean;
+    validator = ajv.compile(bundledSchema()) as (data: unknown) => boolean;
   }
   return validator;
 }
@@ -212,6 +217,7 @@ export async function verifyIdentity(
     observed_at: observed,
     checks,
     document,
+    unrecognised_members: unrecognisedMembers(document),
   });
 }
 
@@ -255,6 +261,21 @@ function schemaCheck(document: Record<string, unknown>): Check {
     "invalid",
     `does not match agent-identity-document.schema.json ${SCHEMA_TAG}`,
   );
+}
+
+/** The top-level members this schema revision does not define, sorted by code
+ * point so that both implementations list them alike. Informative: a relying
+ * party ignores what it does not understand. */
+function unrecognisedMembers(document: Record<string, unknown> | null): string[] {
+  if (document === null) return [];
+  const forms = bundledSchema()["$defs"] as Record<string, { properties: object }>;
+  const known = new Set([
+    ...Object.keys(forms["published"]!.properties),
+    ...Object.keys(forms["suspended"]!.properties),
+  ]);
+  return Object.keys(document)
+    .filter((name) => !known.has(name))
+    .sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
 }
 
 function hostCheck(document: Record<string, unknown>, host: string): Check {

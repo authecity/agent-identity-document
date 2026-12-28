@@ -24,7 +24,8 @@
         "detail": "not fetched: connection refused",
         "source": "https://alice.knownas.dev/.well-known/agent-identity-statement.jws"
       }
-    ]
+    ],
+    "unrecognised_members": []
   },
   "summary": [
     "alice.knownas.dev could not be read (no answer within 5s)."

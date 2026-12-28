@@ -46,7 +46,7 @@ DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"
 STATEMENT_PATH = "/.well-known/agent-identity-statement.jws"
 
 #: The specification tag whose schema this package bundles.
-SCHEMA_TAG = "v1.0.1-draft"
+SCHEMA_TAG = "v1.1.0-draft"
 
 DOCUMENT_MEDIA_TYPE = "application/json"
 DIRECTORY_MEDIA_TYPE = "application/http-message-signatures-directory+json"
@@ -210,6 +210,7 @@ def verify_identity(
         observed_at=observed_at,
         checks=tuple(checks),
         document=document,
+        unrecognised_members=_unrecognised_members(document),
     )
 
 
@@ -257,6 +258,17 @@ def _schema_check(document: Mapping[str, Any]) -> Check:
         "invalid",
         f"does not match agent-identity-document.schema.json {SCHEMA_TAG}",
     )
+
+
+def _unrecognised_members(document: Mapping[str, Any] | None) -> tuple[str, ...]:
+    """The top-level members this schema revision does not define, sorted by
+    code point so that both implementations list them alike. Informative: a
+    relying party ignores what it does not understand."""
+    if document is None:
+        return ()
+    forms = _schema()["$defs"]
+    known = {*forms["published"]["properties"], *forms["suspended"]["properties"]}
+    return tuple(sorted(name for name in document if name not in known))
 
 
 def _host_check(document: Mapping[str, Any], host: str) -> Check:

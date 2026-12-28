@@ -63,7 +63,9 @@ The same as the Python package: see [its README](../python/README.md). In
 short: the document at `/.well-known/agent-identity.json`, the schema at
 the tag this package bundles (`schema/`), the owner block, the key directory,
 and the provider's signed statement (reported `absent` until providers serve
-one). Four outcomes per check: `verified`, `invalid`, `unverified`,
+one). Members this schema revision does not define are ignored, and
+`v.unrecognised_members` names the top-level ones for information only. Four
+outcomes per check: `verified`, `invalid`, `unverified`,
 `absent`. `status` is the document's own, or `unknown` (a 404) or
 `unreachable`. Fetches are HTTPS only, follow no redirects, refuse
 non-public addresses, read at most 64 kB and wait at most 5 seconds;

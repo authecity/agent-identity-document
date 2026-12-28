@@ -15,7 +15,7 @@
 import express, { type Request as ExpressRequest, type Response as ExpressResponse } from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { summarise, type Verification } from "@knownas/verify";
+import { summarise, type Verification } from "knownas-verify";
 // The same middleware the Express example uses; copy it beside this file in your own project.
 import { knownasVerify, type KnownasVerifyOptions } from "../express/knownas.ts";
 

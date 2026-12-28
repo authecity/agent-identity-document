@@ -1,4 +1,4 @@
-# @knownas/verify
+# knownas-verify
 
 Read an AI agent's public identity and get back **what was checked**, as a
 list of dated checks. There is no trust flag, score or level, and no function
@@ -8,7 +8,7 @@ on. This is the TypeScript twin of the Python package
 recorded fixtures and one expected result for each.
 
 ```ts
-import { verifyIdentity, require, summarise } from "@knownas/verify";
+import { verifyIdentity, require, summarise } from "knownas-verify";
 
 const v = await verifyIdentity("alice.knownas.dev");
 
@@ -30,7 +30,7 @@ for (const line of summarise(v)) console.log(line);
 ## Signed requests
 
 ```ts
-import { Request, verifyRequest, require } from "@knownas/verify";
+import { Request, verifyRequest, require } from "knownas-verify";
 
 // From a Fetch Request you served (the URL is the target URI as served):
 const request = Request.fromHeaders(req.method, req.url, req.headers);
@@ -74,7 +74,7 @@ caching honours `max-age` up to the provider's own lifetimes.
 ## Install
 
 ```bash
-npm install @knownas/verify
+npm install knownas-verify
 ```
 
 Node 22.12 or later (WebCrypto Ed25519, `fetch`). One dependency, `ajv`.

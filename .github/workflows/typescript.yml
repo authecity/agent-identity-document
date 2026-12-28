@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   check:
-    name: "@knownas/verify"
+    name: knownas-verify (npm)
     runs-on: ubuntu-latest
     defaults:
       run:

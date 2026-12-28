@@ -23,6 +23,10 @@
 - `tests/`: a fixture with unknown members at four depths. The
   `wrong-host-and-schema` fixture now breaks the schema with an `http`
   homepage, because the unknown member it used before is allowed.
+- `typescript/`: the npm package is renamed from `@knownas/verify` to
+  **`knownas-verify`**, the same name as on PyPI, before its first release.
+  Nothing has been published under the old name, and this project will not
+  publish there: do not install from the `@knownas` scope.
 - Not changed here: the Internet-Draft source. The same paragraphs are
   queued for `-03`.
 

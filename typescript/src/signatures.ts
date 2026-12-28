@@ -119,6 +119,7 @@ export async function verifyRequest(request: Request, options: VerifyRequestOpti
       ...identity.checks,
     ],
     document: identity.document,
+    unrecognised_members: identity.unrecognised_members,
   });
 }
 

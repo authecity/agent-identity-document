@@ -16,8 +16,8 @@ the handler so it can answer differently for different named agents.
 | Example | Language | What it protects | Run the tests |
 |---|---|---|---|
 | [`fastapi/`](fastapi/) | Python, `knownas-verify` | A FastAPI route, through a dependency (`knownas_identity("owner.domain")`) | `cd fastapi && pip install -r requirements.txt && pytest` |
-| [`express/`](express/) | TypeScript, `@knownas/verify` | An Express route, through a middleware (`knownasVerify({ require: ["owner.domain"] })`) | `cd express && npm ci && npm test` |
-| [`mcp/`](mcp/) | TypeScript, `@knownas/verify` | A stateless Streamable HTTP MCP server (the official SDK), behind the same middleware, so an unverified agent never reaches a tool | `cd mcp && npm ci && npm test` |
+| [`express/`](express/) | TypeScript, `knownas-verify` | An Express route, through a middleware (`knownasVerify({ require: ["owner.domain"] })`) | `cd express && npm ci && npm test` |
+| [`mcp/`](mcp/) | TypeScript, `knownas-verify` | A stateless Streamable HTTP MCP server (the official SDK), behind the same middleware, so an unverified agent never reaches a tool | `cd mcp && npm ci && npm test` |
 
 The tests run without a network: the caller's provider is recorded, and the
 requests are signed with RFC 9421's published test key, which the library

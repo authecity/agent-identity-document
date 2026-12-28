@@ -157,6 +157,7 @@ def verify_request(
             *identity.checks,
         ),
         document=identity.document,
+        unrecognised_members=identity.unrecognised_members,
     )
 
 

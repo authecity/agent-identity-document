@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Fetched, RecordedFetcher } from "@knownas/verify";
+import { Fetched, RecordedFetcher } from "knownas-verify";
 import { makeApp } from "./server.ts";
 
 const VECTORS = JSON.parse(

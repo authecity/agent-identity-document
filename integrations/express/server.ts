@@ -9,7 +9,7 @@
  */
 
 import express from "express";
-import { summarise, type Verification } from "@knownas/verify";
+import { summarise, type Verification } from "knownas-verify";
 import { knownasVerify } from "./knownas.ts";
 
 export const app = express();

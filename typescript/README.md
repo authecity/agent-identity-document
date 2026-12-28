@@ -1,4 +1,4 @@
-# @knownas/verify
+# knownas-verify
 
 Read an AI agent's public identity and get back **what was checked**, as a
 list of dated checks. There is no trust flag, score or level, and no function
@@ -8,7 +8,7 @@ on. This is the TypeScript twin of the Python package
 recorded fixtures and one expected result for each.
 
 ```ts
-import { verifyIdentity, require, summarise } from "@knownas/verify";
+import { verifyIdentity, require, summarise } from "knownas-verify";
 
 const v = await verifyIdentity("alice.knownas.dev");
 
@@ -30,7 +30,7 @@ for (const line of summarise(v)) console.log(line);
 ## Signed requests
 
 ```ts
-import { Request, verifyRequest, require } from "@knownas/verify";
+import { Request, verifyRequest, require } from "knownas-verify";
 
 // From a Fetch Request you served (the URL is the target URI as served):
 const request = Request.fromHeaders(req.method, req.url, req.headers);
@@ -63,7 +63,9 @@ The same as the Python package: see [its README](../python/README.md). In
 short: the document at `/.well-known/agent-identity.json`, the schema at
 the tag this package bundles (`schema/`), the owner block, the key directory,
 and the provider's signed statement (reported `absent` until providers serve
-one). Four outcomes per check: `verified`, `invalid`, `unverified`,
+one). Members this schema revision does not define are ignored, and
+`v.unrecognised_members` names the top-level ones for information only. Four
+outcomes per check: `verified`, `invalid`, `unverified`,
 `absent`. `status` is the document's own, or `unknown` (a 404) or
 `unreachable`. Fetches are HTTPS only, follow no redirects, refuse
 non-public addresses, read at most 64 kB and wait at most 5 seconds;
@@ -72,7 +74,7 @@ caching honours `max-age` up to the provider's own lifetimes.
 ## Install
 
 ```bash
-npm install @knownas/verify
+npm install knownas-verify
 ```
 
 Node 22.12 or later (WebCrypto Ed25519, `fetch`). One dependency, `ajv`.

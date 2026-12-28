@@ -163,6 +163,17 @@ are, and a tombstoned name may still resolve to the provider for a time
 The top level is a JSON object. Members fall into two classes, and the class
 decides how a relying party may use the value.
 
+A relying party MUST ignore any member it does not understand, at any
+depth, and MUST NOT treat the presence of such a member as an error. A
+provider MUST NOT give an existing member a new meaning; a change that
+would require that is a new `version`.
+
+A provider MUST NOT add members to `endpoints`, to `contact` or to the
+suspended document (The suspended document) without a new `version`. The
+JSON Schema keeps those three closed and leaves every other object open, so
+validating a document against it checks the provider's side of this rule. It
+does not release a relying party from the paragraph above.
+
 ### Provider-generated members (facts)
 
 These are projected by the provider from its own records at render time.

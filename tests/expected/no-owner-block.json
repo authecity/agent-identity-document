@@ -15,7 +15,7 @@
       {
         "name": "document.schema",
         "outcome": "verified",
-        "detail": "agent-identity-document.schema.json v1.0.1-draft"
+        "detail": "agent-identity-document.schema.json v1.1.0-draft"
       },
       {
         "name": "document.host",
@@ -39,7 +39,8 @@
         "detail": "no signed statement is served for this document yet",
         "source": "https://bob.knownas.dev/.well-known/agent-identity-statement.jws"
       }
-    ]
+    ],
+    "unrecognised_members": []
   },
   "summary": [
     "bob.knownas.dev is active, as published by knownas.dev.",

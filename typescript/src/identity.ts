@@ -26,7 +26,7 @@ import {
   type Fetched,
   type Fetcher,
 } from "./fetch.ts";
-import { UNKNOWN, UNREACHABLE, Verification, check, type Check } from "./result.ts";
+import { UNKNOWN, UNREACHABLE, Verification, check, type Check, type Outcome } from "./result.ts";
 
 export const DOCUMENT_PATH = "/.well-known/agent-identity.json";
 export const DIRECTORY_PATH = "/.well-known/http-message-signatures-directory";
@@ -100,6 +100,17 @@ export function observedAt(clock: Date): string {
 export async function verifyIdentity(
   subject: string,
   options: VerifyIdentityOptions = {},
+): Promise<Verification> {
+  return readIdentity(subject, options);
+}
+
+/** `verifyIdentity`, for a caller that has already read the key directory.
+ * `directory` is that check, reported as it is, so a result describes the key
+ * set its signature was checked against. */
+export async function readIdentity(
+  subject: string,
+  options: VerifyIdentityOptions,
+  directory?: Check,
 ): Promise<Verification> {
   const clock = options.now ?? new Date();
   const observed = observedAt(clock);
@@ -203,8 +214,7 @@ export async function verifyIdentity(
   }
 
   const directoryUrl = `https://${host}${DIRECTORY_PATH}`;
-  const [directory] = await readDirectory(fetch, directoryUrl, timeout);
-  checks.push(directory);
+  checks.push(directory ?? (await readDirectory(fetch, directoryUrl, timeout))[0]);
 
   const statementUrl = `https://${host}${STATEMENT_PATH}`;
   checks.push(await statementCheck(fetch, statementUrl, timeout));
@@ -356,66 +366,86 @@ export function parseTime(value: string): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-/** Fetch and validate a key directory. The keys are returned only when the
- * check is `verified`; otherwise the list is empty and the check says why.
- * A 404 or a failed fetch is a discovery failure, `unverified`: not evidence
- * about any key a verifier already holds (draft section 6.10). */
+/** Fetch and validate a key directory: the check, the Ed25519 keys, and the
+ * `kid` and type of each key that was skipped.
+ *
+ * A key of a type this library does not read is skipped, not an error (RFC
+ * 7517 section 5), so a signer can publish a newer key beside an Ed25519 one.
+ * A key that claims to be Ed25519 and is malformed still makes the directory
+ * `invalid`. Keys are returned only when the check is `verified`. A 404 or a
+ * failed fetch is a discovery failure, `unverified`: not evidence about any
+ * key a verifier already holds (draft section 6.10). */
 export async function readDirectory(
   fetch: Fetcher,
   url: string,
   timeout: number,
-): Promise<[Check, Record<string, unknown>[]]> {
+): Promise<[Check, Record<string, unknown>[], Map<string, string>]> {
   let response: Fetched;
   try {
     response = await fetch.get(url, { accept: DIRECTORY_MEDIA_TYPE, maxBytes: MAX_DIRECTORY_BYTES, timeout });
   } catch (error) {
-    return [
-      check("keys.directory", "unverified", `discovery failed: ${(error as FetchError).detail}`, { source: url }),
-      [],
-    ];
+    const detail = `discovery failed: ${(error as FetchError).detail}`;
+    return [check("keys.directory", "unverified", detail, { source: url }), [], new Map()];
   }
-  if (response.status !== 200) {
-    return [check("keys.directory", "unverified", `discovery failed: HTTP ${response.status}`, { source: url }), []];
-  }
+  const { fetchedAt } = response;
+  const extra = fetchedAt === undefined ? { source: url } : { source: url, fetched_at: fetchedAt };
+  const failed = (outcome: Outcome, detail: string): [Check, Record<string, unknown>[], Map<string, string>] => [
+    check("keys.directory", outcome, detail, extra),
+    [],
+    new Map(),
+  ];
+
+  if (response.status !== 200) return failed("unverified", `discovery failed: HTTP ${response.status}`);
   if (contentType(response) !== DIRECTORY_MEDIA_TYPE) {
-    return [
-      check("keys.directory", "invalid", `served as ${contentType(response)}, not ${DIRECTORY_MEDIA_TYPE}`, {
-        source: url,
-      }),
-      [],
-    ];
+    return failed("invalid", `served as ${contentType(response)}, not ${DIRECTORY_MEDIA_TYPE}`);
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(response.body));
   } catch (error) {
-    return [check("keys.directory", "invalid", `not JSON: ${(error as Error).message}`, { source: url }), []];
+    return failed("invalid", `not JSON: ${(error as Error).message}`);
   }
-  const keys = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>)["keys"] : undefined;
-  if (!Array.isArray(keys)) return [check("keys.directory", "invalid", "no keys array", { source: url }), []];
-  if (keys.length > MAX_DIRECTORY_KEYS) {
-    return [
-      check("keys.directory", "invalid", `${keys.length} keys; at most ${MAX_DIRECTORY_KEYS} are read`, { source: url }),
-      [],
-    ];
+  const entries = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>)["keys"] : undefined;
+  if (!Array.isArray(entries)) return failed("invalid", "no keys array");
+  if (entries.length > MAX_DIRECTORY_KEYS) {
+    return failed("invalid", `${entries.length} keys; at most ${MAX_DIRECTORY_KEYS} are read`);
   }
-  for (const key of keys) {
-    const problem = keyProblem(key);
-    if (problem) return [check("keys.directory", "invalid", problem, { source: url }), []];
+
+  const keys: Record<string, unknown>[] = [];
+  const skippedTypes: string[] = [];
+  const skipped = new Map<string, string>();
+  for (const entry of entries as unknown[]) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      return failed("invalid", "a key that is not an object");
+    }
+    const key = entry as Record<string, unknown>;
+    if (typeof key["kty"] !== "string") return failed("invalid", "a key without kty");
+    if (key["kty"] !== "OKP" || key["crv"] !== "Ed25519") {
+      const kind = keyType(key);
+      skippedTypes.push(kind);
+      if (typeof key["kid"] === "string") skipped.set(key["kid"], kind);
+      continue;
+    }
+    if (typeof key["x"] !== "string" || typeof key["kid"] !== "string") {
+      return failed("invalid", "a key without x or kid");
+    }
+    keys.push(key);
   }
+
   const count = keys.length;
-  const detail = count === 0 ? "no active keys" : `${count} active key${count !== 1 ? "s" : ""}`;
-  return [check("keys.directory", "verified", detail, { source: url }), keys as Record<string, unknown>[]];
+  let detail = count === 0 ? "no active keys" : `${count} active key${count !== 1 ? "s" : ""}`;
+  if (skippedTypes.length > 0) {
+    const kinds = [...new Set(skippedTypes)].sort().join(", ");
+    detail += ` (${skippedTypes.length} skipped: unsupported type ${kinds})`;
+  }
+  return [check("keys.directory", "verified", detail, extra), keys, skipped];
 }
 
-function keyProblem(key: unknown): string | null {
-  if (typeof key !== "object" || key === null || Array.isArray(key)) return "a key that is not an object";
-  const k = key as Record<string, unknown>;
-  if (k["kty"] !== "OKP" || k["crv"] !== "Ed25519") {
-    return `unsupported key type ${pyRepr(k["kty"])}/${pyRepr(k["crv"])}; only Ed25519 is read`;
-  }
-  if (typeof k["x"] !== "string" || typeof k["kid"] !== "string") return "a key without x or kid";
-  return null;
+/** A key's type for a message: `AKP`, `EC/P-256`. The values are the signer's,
+ * so anything that does not look like a registered name is not repeated. */
+function keyType(key: Record<string, unknown>): string {
+  const names = "crv" in key ? [key["kty"], key["crv"]] : [key["kty"]];
+  return names.map((n) => (typeof n === "string" && /^[A-Za-z0-9-]{1,32}$/.test(n) ? n : "unnamed")).join("/");
 }
 
 async function statementCheck(fetch: Fetcher, url: string, timeout: number): Promise<Check> {

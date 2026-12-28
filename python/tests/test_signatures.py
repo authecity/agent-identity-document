@@ -9,7 +9,8 @@ import pytest
 
 from conftest import REPO
 from knownas_verify import Request, require, summarise, verify_request
-from knownas_verify.fetch import FetchError, RecordedFetcher, Response
+from knownas_verify.fetch import CachingFetcher, FetchError, RecordedFetcher, Response
+from knownas_verify.identity import CACHE_CAPS, read_directory
 from knownas_verify.sf import parse_dictionary
 from knownas_verify.signatures import jwk_thumbprint, signature_base
 from knownas_verify.testing import directory_url, sign_request
@@ -286,15 +287,112 @@ def test_a_request_naming_the_key_directory_url_verifies() -> None:
     assert DIRECTORY_URL in f.calls
 
 
-def test_the_key_directory_url_is_fetched_as_sent_and_names_the_same_identity() -> None:
-    sent = f"{DIRECTORY_URL}?v=2"
+def test_the_query_on_a_key_directory_url_is_dropped_before_the_fetch() -> None:
+    sent = f"{DIRECTORY_URL}?x=1"
     request = sign_request("GET", "https://api.example/orders", agent_url=sent, created=NOW)
-    f = fetcher(**{sent: DIRECTORY})
+    f = fetcher()
     v = verify_request(request, fetcher=f, now=NOW, allow_test_keys=True)
+    # The signature covers the header as it was sent, so it still verifies.
     assert v.check("request.signature").outcome == "verified"
     assert v.subject == "signature-agent.test"
-    assert sent in f.calls
-    assert DIRECTORY_URL not in f.calls[:1]
+    assert "its query is dropped" in v.check("request.agent").detail
+    assert not any("?" in url for url in f.calls)
+
+
+# -- keys of other types beside an Ed25519 one ----------------------------------
+
+DUAL = json.loads(
+    (REPO / "tests" / "vectors" / "web-bot-auth-httpsig-dual-key.json").read_text(encoding="utf-8")
+)
+DUAL_DIRECTORY = Response(
+    200, DIRECTORY.headers, DUAL["directory"]["body"].encode("utf-8"), "2026-12-28T11:58:00Z"
+)
+
+
+@pytest.mark.parametrize("c", DUAL["cases"], ids=lambda c: c["name"])
+def test_the_dual_key_vectors(c: dict) -> None:
+    request = request_of(c)
+    if "signature_base" in c:
+        inputs = parse_dictionary(request.field_value("signature-input") or "")
+        assert signature_base(request, inputs["sig1"]) == c["signature_base"]
+    v = verify_request(
+        request,
+        label=c.get("label"),
+        fetcher=fetcher(**{DIRECTORY_URL: DUAL_DIRECTORY}),
+        now=clock(c),
+        allow_test_keys=True,
+    )
+    assert v.check("request.signature").outcome == c["expected"]["request.signature"]
+    assert c["expected"]["detail_contains"] in v.check("request.signature").detail
+    assert v.check("keys.directory").outcome == "verified"
+    assert v.check("keys.directory").detail == DUAL["directory"]["detail"]
+
+
+def test_a_keyid_that_names_a_skipped_key_is_unverified_and_says_why() -> None:
+    c = VECTORS_01["cases"][0]
+    keys = json.loads(DIRECTORY.body)["keys"]
+    keys[0] = {"kty": "AKP", "alg": "ML-DSA-44", "kid": keys[0]["kid"], "pub": "AA"}
+    only_akp = Response(200, DIRECTORY.headers, json.dumps({"keys": keys}).encode())
+    v = verify_request(
+        request_of(c),
+        fetcher=fetcher(**{DIRECTORY_URL: only_akp}),
+        now=clock(c),
+        allow_test_keys=True,
+    )
+    assert v.check("request.signature").outcome == "unverified"
+    assert "names a key of unsupported type AKP" in v.check("request.signature").detail
+    assert "No active signing keys (1 skipped: unsupported type AKP)." in summarise(v)
+
+
+@pytest.mark.parametrize(
+    ("key", "outcome", "detail"),
+    [
+        ({"kty": "OKP", "crv": "Ed25519", "kid": "k"}, "invalid", "a key without x or kid"),
+        ({"kid": "k"}, "invalid", "a key without kty"),
+        ({"kty": "OKP", "crv": "X25519"}, "verified", "unsupported type OKP/X25519"),
+        ({"kty": "<b>trusted</b>"}, "verified", "unsupported type unnamed"),
+    ],
+)
+def test_only_an_unknown_type_is_skipped(key: dict, outcome: str, detail: str) -> None:
+    body = json.dumps({"keys": [key]}).encode()
+    f = fetcher(**{DIRECTORY_URL: Response(200, DIRECTORY.headers, body)})
+    check, keys, _ = read_directory(f, DIRECTORY_URL, 5)
+    assert (check.outcome, keys) == (outcome, [])
+    assert detail in check.detail
+
+
+def test_skipped_keys_count_towards_the_limit() -> None:
+    body = json.dumps({"keys": [{"kty": "AKP"}] * 17}).encode()
+    f = fetcher(**{DIRECTORY_URL: Response(200, DIRECTORY.headers, body)})
+    assert read_directory(f, DIRECTORY_URL, 5)[0].outcome == "invalid"
+
+
+# -- the result names the key set it used ------------------------------------------
+
+
+def test_the_directory_is_read_once_and_its_fetch_time_reported() -> None:
+    c = VECTORS_01["cases"][0]
+    stamped = Response(200, DIRECTORY.headers, DIRECTORY.body, "2026-10-14T11:57:30Z")
+    f = fetcher(**{DIRECTORY_URL: stamped})
+    v = verify_request(request_of(c), fetcher=f, now=clock(c), allow_test_keys=True)
+    assert f.calls.count(DIRECTORY_URL) == 1
+    assert v.check("keys.directory").fetched_at == "2026-10-14T11:57:30Z"
+    assert v.to_dict()["checks"][-2]["fetched_at"] == "2026-10-14T11:57:30Z"
+
+
+def test_a_fetcher_that_gives_no_time_leaves_it_out() -> None:
+    c = VECTORS_01["cases"][0]
+    v = verify_request(request_of(c), fetcher=fetcher(), now=clock(c), allow_test_keys=True)
+    assert "fetched_at" not in v.check("keys.directory").to_dict()
+
+
+def test_a_cached_directory_keeps_the_time_of_its_own_fetch() -> None:
+    first = Response(200, DIRECTORY.headers, DIRECTORY.body, "2026-10-14T11:57:30Z")
+    inner = fetcher(**{DIRECTORY_URL: first})
+    cache = CachingFetcher(inner, CACHE_CAPS)
+    read_directory(cache, DIRECTORY_URL, 5)
+    inner.responses[DIRECTORY_URL] = Response(200, DIRECTORY.headers, b"{}", "later")
+    assert read_directory(cache, DIRECTORY_URL, 5)[0].fetched_at == "2026-10-14T11:57:30Z"
 
 
 def test_sign_request_takes_exactly_one_way_to_name_the_signer() -> None:

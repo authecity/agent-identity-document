@@ -34,11 +34,13 @@ export function summarise(verification: Verification): string[] {
   const directory = verification.check("keys.directory");
   if (directory !== undefined && directory.outcome === "verified") {
     const detail = directory.detail ?? "";
-    lines.push(
-      detail === "no active keys"
-        ? "No active signing keys."
-        : `${detail.charAt(0).toUpperCase()}${detail.slice(1)} published.`,
-    );
+    const split = detail.indexOf(" (");
+    const count = split < 0 ? detail : detail.slice(0, split);
+    const said =
+      count === "no active keys"
+        ? "No active signing keys"
+        : `${count.charAt(0).toUpperCase()}${count.slice(1)} published`;
+    lines.push(`${said}${split < 0 ? "" : detail.slice(split)}.`);
   }
   const signature = verification.check("request.signature");
   if (signature !== undefined) lines.push(signatureLine(signature));

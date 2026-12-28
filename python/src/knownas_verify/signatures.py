@@ -9,8 +9,10 @@ implementation's ADR 0039 pins). What this module makes binding:
   (draft section 5.4): the directory fetched is the one named by the
   ``Signature-Agent`` member the signature covers;
 - the ``Signature-Agent`` value is the URL of the signer's key directory,
-  ``https://<host>/.well-known/http-message-signatures-directory``, fetched
-  as sent (section 5.5). A member that carries parameters is ignored
+  ``https://<host>/.well-known/http-message-signatures-directory``. Any
+  query is dropped before the fetch: it is not part of the identifier, and
+  an unauthenticated client must not choose what is cached under it (the
+  working group's text after -01, its pull request 170). A member that carries parameters is ignored
   (section 5.2.1). A bare ``https`` origin, which revision -00 resolved to
   that same directory, is still read that way and the check says so. A key
   set at any other path names no identity and is not read;
@@ -23,7 +25,9 @@ implementation's ADR 0039 pins). What this module makes binding:
   required (section 5.2); ``expires`` is enforced by the verifier's clock;
 - known test keys are refused unless the caller is testing (section 6.8).
 
-Only Ed25519 keys are read. The directory's ``kid`` must be the JWK
+Only Ed25519 keys are read, and keys of other types are skipped. When a
+request carries several signatures, the first this library can check is the
+one it checks. The directory's ``kid`` must be the JWK
 thumbprint of the key it labels (section 5.5), which the library recomputes
 rather than trusts.
 """
@@ -44,7 +48,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import sf
 from .fetch import TIMEOUT_SECONDS, Fetcher, FetchError, check_subject
-from .identity import DIRECTORY_PATH, default_fetcher, read_directory, verify_identity
+from .identity import DIRECTORY_PATH, default_fetcher, read_directory, read_identity
 from .result import UNREACHABLE, Check, Verification
 
 WEB_BOT_AUTH_TAG = "web-bot-auth"
@@ -112,7 +116,8 @@ def verify_request(
     """Verify one Web Bot Auth signature on ``request``, then the signer's identity.
 
     ``label`` names the signature to check; by default the first whose
-    ``tag`` is ``web-bot-auth``. The result is :func:`verify_identity` of
+    ``tag`` is ``web-bot-auth`` and whose ``alg``, if it has one, is
+    ``ed25519``. The result is :func:`verify_identity` of
     the signer's host with a ``request.signature`` check added first. When
     the signer cannot be determined at all, the result's subject is empty
     and its only check says why.
@@ -133,18 +138,33 @@ def verify_request(
     except _UnverifiedError as error:
         return _lone(request, "unverified", str(error), clock)
 
-    directory_check, keys = read_directory(fetch, directory_url, timeout)
+    directory_check, keys, skipped = read_directory(fetch, directory_url, timeout)
 
     try:
         check = _verify_one(
-            request, chosen, inputs, signature, keys, directory_check, clock, allow_test_keys
+            request,
+            chosen,
+            inputs,
+            signature,
+            keys,
+            skipped,
+            directory_check,
+            clock,
+            allow_test_keys,
         )
     except _InvalidError as error:
         check = Check("request.signature", "invalid", str(error), source=directory_url)
     except _UnverifiedError as error:
         check = Check("request.signature", "unverified", str(error), source=directory_url)
 
-    identity = verify_identity(host, fetcher=fetch, now=clock, timeout=timeout)
+    identity = read_identity(
+        host,
+        fetcher=fetch,
+        now=clock,
+        providers=None,
+        timeout=timeout,
+        directory=directory_check,
+    )
     return Verification(
         subject=identity.subject,
         provider=identity.provider,
@@ -195,9 +215,16 @@ def _select(request: Request, label: str | None) -> tuple[str, sf.InnerList, byt
             if label:
                 raise _InvalidError(f"no Signature-Input for label {label!r}")
             continue
-        if label or member.params.get("tag") == WEB_BOT_AUTH_TAG:
+        if label:
             chosen = candidate
             break
+        if member.params.get("tag") == WEB_BOT_AUTH_TAG:
+            # A signer may add a signature of a newer type beside an Ed25519
+            # one, in either order; prefer the first that can be checked.
+            if str(member.params.get("alg", "ed25519")) == "ed25519":
+                chosen = candidate
+                break
+            chosen = chosen or candidate
     if chosen is None:
         raise _UnverifiedError(f"no signature carries tag={WEB_BOT_AUTH_TAG!r}")
     inner = inputs[chosen]
@@ -278,9 +305,8 @@ def _directory_of(agent_value: str) -> tuple[str, str, str]:
         raise _UnverifiedError(f"{ignored}: {error.detail}") from error
     directory = f"https://{host}{DIRECTORY_PATH}"
     if parts.path == DIRECTORY_PATH:
-        # Fetched as sent; the query is not part of the identifier (5.5).
-        sent = f"{directory}?{parts.query}" if parts.query else directory
-        return host, sent, f"key directory URL, {agent_value}"
+        dropped = " (its query is dropped)" if parts.query else ""
+        return host, directory, f"key directory URL{dropped}, {agent_value}"
     if parts.path in ("", "/") and not parts.query:
         return (
             host,
@@ -299,6 +325,7 @@ def _verify_one(
     inner: sf.InnerList,
     signature: bytes,
     keys: list[dict[str, Any]],
+    skipped: Mapping[str, str],
     directory_check: Check,
     clock: datetime,
     allow_test_keys: bool,
@@ -319,7 +346,8 @@ def _verify_one(
         raise _InvalidError(f"created in the future ({_iso(created)})")
     alg = params.get("alg")
     if alg is not None and str(alg) != "ed25519":
-        raise _InvalidError(f"alg {alg!r} is not supported; only ed25519 is")
+        # Not evidence against the signature: this library cannot check it.
+        raise _UnverifiedError(f"alg {str(alg)!r} is not supported; only ed25519 is")
 
     names = [str(i.value) for i in inner.items]
     if "@authority" not in names and "@target-uri" not in names:
@@ -328,6 +356,11 @@ def _verify_one(
     if directory_check.outcome != "verified":
         raise _UnverifiedError(f"key discovery failed: {directory_check.detail}")
     key = next((k for k in keys if k.get("kid") == keyid), None)
+    if key is None and keyid in skipped:
+        raise _UnverifiedError(
+            f"keyid {keyid[:12]}… names a key of unsupported type {skipped[keyid]}; "
+            "only Ed25519 is read"
+        )
     if key is None:
         raise _UnverifiedError(f"keyid {keyid[:12]}… is not in the signer's directory")
     thumbprint = jwk_thumbprint(key)

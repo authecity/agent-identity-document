@@ -28,19 +28,24 @@ export interface Check {
   /** Copied from the record as published (RFC 3339), never reformatted. */
   readonly verified_at?: string;
   readonly expires_at?: string;
+  /** Set on `keys.directory`: when the key set was fetched, which for a cached
+   * one is earlier than the verification. A signature result holds only as of
+   * that key set. */
+  readonly fetched_at?: string;
 }
 
 export function check(
   name: string,
   outcome: Outcome,
   detail = "",
-  extra: { source?: string; verified_at?: string; expires_at?: string } = {},
+  extra: { source?: string; verified_at?: string; expires_at?: string; fetched_at?: string } = {},
 ): Check {
   const out: { -readonly [K in keyof Check]: Check[K] } = { name, outcome };
   if (detail) out.detail = detail;
   if (extra.source !== undefined) out.source = extra.source;
   if (extra.verified_at !== undefined) out.verified_at = extra.verified_at;
   if (extra.expires_at !== undefined) out.expires_at = extra.expires_at;
+  if (extra.fetched_at !== undefined) out.fetched_at = extra.fetched_at;
   return out;
 }
 

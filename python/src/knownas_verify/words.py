@@ -24,11 +24,13 @@ def summarise(verification: Verification) -> list[str]:
             lines.append(line)
     directory = verification.check("keys.directory")
     if directory is not None and directory.outcome == "verified":
-        lines.append(
-            "No active signing keys."
-            if directory.detail == "no active keys"
-            else f"{directory.detail[0].upper()}{directory.detail[1:]} published."
+        count, _, skipped = directory.detail.partition(" (")
+        said = (
+            "No active signing keys"
+            if count == "no active keys"
+            else f"{count[0].upper()}{count[1:]} published"
         )
+        lines.append(f"{said} ({skipped}." if skipped else f"{said}.")
     signature = verification.check("request.signature")
     if signature is not None:
         lines.append(_signature_line(signature))

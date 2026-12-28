@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-28 (keys of other types, dropped queries, the key set's fetch time)
+
+Both packages, still 0.2.0 and unpublished:
+
+- A key of a type the library does not read is skipped, not an error. Until
+  now one ML-DSA key beside an Ed25519 key made the whole directory
+  `invalid`. `keys.directory` counts what it skipped. A key that claims to be
+  Ed25519 and is malformed is still `invalid`.
+- A signature by a key or `alg` the library does not support is `unverified`,
+  with the reason; an unsupported `alg` was `invalid`. When a request carries
+  several signatures, the first that can be checked is chosen.
+- A query on the key directory's URL is dropped before the fetch, as the
+  working group's text after -01 requires (its pull request 170).
+- `keys.directory` gains `fetched_at`, when the key set was fetched. For a
+  cached one that is earlier than the verification. `verify_request` reads
+  the directory once, so the check describes the key set it used.
+- `tests/`: the working group's dual-key vector (Ed25519 and ML-DSA-44), and
+  a fixture with keys of two other types.
+
 ## 2026-12-28 (readers ignore members they do not understand; schema 1.1)
 
 - `spec/`: a relying party MUST ignore any member it does not understand, at

@@ -39,7 +39,9 @@ def recorded(fixture: dict[str, Any]) -> RecordedFetcher:
             else json.dumps(body, separators=(",", ":")).encode("utf-8")
         )
         headers = {k.lower(): v for k, v in spec.get("headers", {}).items()}
-        responses[url] = Response(status=int(spec["status"]), headers=headers, body=raw)
+        responses[url] = Response(
+            int(spec["status"]), headers, raw, fetched_at=spec.get("fetched_at")
+        )
     return RecordedFetcher(responses)
 
 

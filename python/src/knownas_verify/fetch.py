@@ -21,6 +21,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import NoReturn, Protocol
 
 from . import __version__
@@ -50,11 +51,17 @@ class FetchError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Response:
-    """What came back: the status, the headers with lowercase names, the body."""
+    """What came back: the status, the headers with lowercase names, the body.
+
+    ``fetched_at`` is when it came off the network (RFC 3339, UTC). A cached
+    response keeps the time of its own fetch. ``None`` when a fetcher does not
+    say, in which case the result does not claim a time either.
+    """
 
     status: int
     headers: Mapping[str, str]
     body: bytes
+    fetched_at: str | None = None
 
     def header(self, name: str) -> str | None:
         return self.headers.get(name.lower())
@@ -151,11 +158,11 @@ class UrllibFetcher:
             with self._opener.open(request, timeout=timeout) as response:
                 body = _read_bounded(response, max_bytes, timeout - (time.monotonic() - started))
                 headers = {k.lower(): v for k, v in response.headers.items()}
-                return Response(status=response.status, headers=headers, body=body)
+                return Response(response.status, headers, body, fetched_at=_now())
         except urllib.error.HTTPError as error:
             body = _read_bounded(error, max_bytes, timeout - (time.monotonic() - started))
             headers = {k.lower(): v for k, v in error.headers.items()}
-            return Response(status=error.code, headers=headers, body=body)
+            return Response(error.code, headers, body, fetched_at=_now())
         except FetchError:
             raise
         except TimeoutError as error:
@@ -167,6 +174,10 @@ class UrllibFetcher:
             if isinstance(reason, TimeoutError | socket.timeout):
                 raise FetchError("timeout", f"no answer within {timeout:.0f}s") from error
             raise FetchError("network", str(reason)) from error
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def _read_bounded(stream: object, max_bytes: int, remaining: float) -> bytes:

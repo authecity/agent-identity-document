@@ -2,8 +2,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { FetchError, Fetched, RecordedFetcher } from "../src/fetch.ts";
-import { Request, jwkThumbprint, require, signatureBase, summarise, verifyRequest } from "../src/index.ts";
+import { CachingFetcher, FetchError, Fetched, RecordedFetcher } from "../src/fetch.ts";
+import {
+  DIRECTORY_PATH,
+  Request,
+  jwkThumbprint,
+  readDirectory,
+  require,
+  signatureBase,
+  summarise,
+  verifyRequest,
+} from "../src/index.ts";
 import { parseDictionary } from "../src/sf.ts";
 import { VECTORS } from "./helpers.ts";
 
@@ -247,17 +256,117 @@ for (const c of vectors01.cases) {
   });
 }
 
-test("the key directory URL is fetched as sent", async () => {
+test("the query on a key directory URL is dropped before the fetch", async () => {
   const c = vectors01.cases[1]!;
-  const sent = `${DIRECTORY_URL}?v=2`;
-  const f = fetcher({ [sent]: DIRECTORY });
-  const r = withHeader(request01(c), "Signature-Agent", `sig1="${sent}"`);
+  const f = fetcher();
+  const r = withHeader(request01(c), "Signature-Agent", `sig1="${DIRECTORY_URL}?x=1"`);
   const v = await verifyRequest(r, { fetcher: f, now: new Date(c.now), allowTestKeys: true });
   // The header changed after signing, so the signature no longer verifies;
   // what this asserts is which URL was fetched and which identity it named.
   assert.equal(v.check("request.signature")?.outcome, "invalid");
   assert.equal(v.subject, "signature-agent.test");
-  assert.equal(f.calls[0], sent);
+  assert.ok(v.check("request.agent")?.detail?.includes("its query is dropped"));
+  assert.equal(f.calls[0], DIRECTORY_URL);
+  assert.ok(!f.calls.some((url) => url.includes("?")));
+});
+
+// -- keys of other types beside an Ed25519 one -------------------------------
+
+interface DualCase {
+  name: string;
+  now: string;
+  label?: string;
+  request: { method: string; url: string; headers: Array<[string, string]> };
+  signature_base?: string;
+  expected: { "request.signature": string; detail_contains: string };
+}
+
+const dual = JSON.parse(readFileSync(`${VECTORS}web-bot-auth-httpsig-dual-key.json`, "utf8")) as {
+  directory: { body: string; detail: string };
+  cases: DualCase[];
+};
+const directoryOf = (body: string, fetchedAt?: string): Fetched =>
+  new Fetched(200, DIRECTORY.headers, new TextEncoder().encode(body), fetchedAt);
+
+for (const c of dual.cases) {
+  test(`dual-key vector: ${c.name}`, async () => {
+    const request = new Request(c.request.method, c.request.url, c.request.headers);
+    if (c.signature_base !== undefined) {
+      const inner = parseDictionary(request.fieldValue("signature-input") ?? "").get("sig1");
+      assert.ok(inner !== undefined && inner.kind === "inner-list");
+      assert.equal(signatureBase(request, inner), c.signature_base);
+    }
+    const v = await verifyRequest(request, {
+      ...(c.label === undefined ? {} : { label: c.label }),
+      fetcher: fetcher({ [DIRECTORY_URL]: directoryOf(dual.directory.body) }),
+      now: new Date(c.now),
+      allowTestKeys: true,
+    });
+    assert.equal(v.check("request.signature")?.outcome, c.expected["request.signature"]);
+    assert.ok(v.check("request.signature")?.detail?.includes(c.expected.detail_contains));
+    assert.equal(v.check("keys.directory")?.outcome, "verified");
+    assert.equal(v.check("keys.directory")?.detail, dual.directory.detail);
+  });
+}
+
+test("a keyid that names a skipped key is unverified and says why", async () => {
+  const c = vectors01.cases[0]!;
+  const kid = JSON.parse(vectors.directory.body).keys[0].kid;
+  const body = JSON.stringify({ keys: [{ kty: "AKP", alg: "ML-DSA-44", kid, pub: "AA" }] });
+  const v = await verifyRequest(request01(c), {
+    fetcher: fetcher({ [DIRECTORY_URL]: directoryOf(body) }),
+    now: new Date(c.now),
+    allowTestKeys: true,
+  });
+  assert.equal(v.check("request.signature")?.outcome, "unverified");
+  assert.ok(v.check("request.signature")?.detail?.includes("names a key of unsupported type AKP"));
+  assert.ok(summarise(v).includes("No active signing keys (1 skipped: unsupported type AKP)."));
+});
+
+for (const [key, outcome, detail] of [
+  [{ kty: "OKP", crv: "Ed25519", kid: "k" }, "invalid", "a key without x or kid"],
+  [{ kid: "k" }, "invalid", "a key without kty"],
+  [{ kty: "OKP", crv: "X25519" }, "verified", "unsupported type OKP/X25519"],
+  [{ kty: "<b>trusted</b>" }, "verified", "unsupported type unnamed"],
+] as const) {
+  test(`only an unknown type is skipped: ${JSON.stringify(key)}`, async () => {
+    const f = fetcher({ [DIRECTORY_URL]: directoryOf(JSON.stringify({ keys: [key] })) });
+    const [check, keys] = await readDirectory(f, DIRECTORY_URL, 5);
+    assert.equal(check.outcome, outcome);
+    assert.deepEqual(keys, []);
+    assert.ok(check.detail?.includes(detail), check.detail);
+  });
+}
+
+test("skipped keys count towards the limit", async () => {
+  const body = JSON.stringify({ keys: Array.from({ length: 17 }, () => ({ kty: "AKP" })) });
+  const [check] = await readDirectory(fetcher({ [DIRECTORY_URL]: directoryOf(body) }), DIRECTORY_URL, 5);
+  assert.equal(check.outcome, "invalid");
+});
+
+// -- the result names the key set it used -------------------------------------
+
+test("the directory is read once and its fetch time reported", async () => {
+  const c = vectors01.cases[0]!;
+  const f = fetcher({ [DIRECTORY_URL]: directoryOf(vectors.directory.body, "2026-10-14T11:57:30Z") });
+  const v = await verifyRequest(request01(c), { fetcher: f, now: new Date(c.now), allowTestKeys: true });
+  assert.equal(f.calls.filter((url) => url === DIRECTORY_URL).length, 1);
+  assert.equal(v.check("keys.directory")?.fetched_at, "2026-10-14T11:57:30Z");
+});
+
+test("a fetcher that gives no time leaves it out", async () => {
+  const c = vectors01.cases[0]!;
+  const v = await verifyRequest(request01(c), { fetcher: fetcher(), now: new Date(c.now), allowTestKeys: true });
+  assert.ok(!("fetched_at" in v.check("keys.directory")!));
+});
+
+test("a cached directory keeps the time of its own fetch", async () => {
+  const inner = fetcher({ [DIRECTORY_URL]: directoryOf(vectors.directory.body, "2026-10-14T11:57:30Z") });
+  const cache = new CachingFetcher(inner, { [DIRECTORY_PATH]: 300 });
+  await readDirectory(cache, DIRECTORY_URL, 5);
+  inner.responses.set(DIRECTORY_URL, directoryOf("{}", "later"));
+  const [check] = await readDirectory(cache, DIRECTORY_URL, 5);
+  assert.equal(check.fetched_at, "2026-10-14T11:57:30Z");
 });
 
 test("an unsigned request is unverified and touches no network", async () => {

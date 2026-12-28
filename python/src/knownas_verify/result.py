@@ -36,6 +36,10 @@ class Check:
     ``verified_at`` and ``expires_at`` are copied from the record as
     published (RFC 3339 strings), never reformatted, so a caller can compare
     them with the document itself.
+
+    ``fetched_at`` is set on ``keys.directory``: when the key set was fetched,
+    which for a cached one is earlier than the verification. A signature
+    result holds only as of that key set.
     """
 
     name: str
@@ -44,6 +48,7 @@ class Check:
     source: str | None = None
     verified_at: str | None = None
     expires_at: str | None = None
+    fetched_at: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"name": self.name, "outcome": self.outcome}
@@ -55,6 +60,8 @@ class Check:
             out["verified_at"] = self.verified_at
         if self.expires_at is not None:
             out["expires_at"] = self.expires_at
+        if self.fetched_at is not None:
+            out["fetched_at"] = self.fetched_at
         return out
 
 

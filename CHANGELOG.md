@@ -108,6 +108,13 @@ Both packages, still 0.2.0 and unpublished:
   controls the GitHub account @login, checked …". The check itself was
   already reported as `owner.github`.
 
+## 2026-10-21 (release workflow)
+
+- `.github/workflows/release.yml`: a `packages-v<version>` tag publishes
+  `knownas-verify` to PyPI and to npm through trusted publishing, after checking the tag against both versions, the bundled
+  schemas against `schema/`, and both test suites. Nothing is released yet;
+  CONTRIBUTING.md has the steps for the first one.
+
 ## 2026-10-14 (integrations)
 
 - `integrations/`: three worked examples that refuse unverified agents and

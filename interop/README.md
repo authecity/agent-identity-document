@@ -74,7 +74,8 @@ list), as the project's standards practice requires, and this file records
 the answer when it comes.
 
 What `knownas-verify` does meanwhile: accepts a signature without `alg`,
-checks `alg` when present and refuses anything but `ed25519`. Signers that
+checks `alg` when present and reports anything but `ed25519` as
+`unverified`. Signers that
 want to verify everywhere should send `alg`, which the knownAs signer does
 by default.
 

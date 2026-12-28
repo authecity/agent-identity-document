@@ -39,15 +39,20 @@ export class FetchError extends Error {
   }
 }
 
-/** What came back: the status, the headers with lowercase names, the body. */
+/** What came back: the status, the headers with lowercase names, the body.
+ * `fetchedAt` is when it came off the network (RFC 3339, UTC). A cached
+ * response keeps the time of its own fetch. Undefined when a fetcher does not
+ * say, in which case the result does not claim a time either. */
 export class Fetched {
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: Uint8Array;
-  constructor(status: number, headers: Readonly<Record<string, string>>, body: Uint8Array) {
+  readonly fetchedAt: string | undefined;
+  constructor(status: number, headers: Readonly<Record<string, string>>, body: Uint8Array, fetchedAt?: string) {
     this.status = status;
     this.headers = headers;
     this.body = body;
+    this.fetchedAt = fetchedAt;
   }
 
   header(name: string): string | undefined {
@@ -178,7 +183,8 @@ export class DefaultFetcher implements Fetcher {
     response.headers.forEach((value, key) => {
       headers[key.toLowerCase()] = value;
     });
-    return new Fetched(response.status, headers, body);
+    const fetchedAt = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    return new Fetched(response.status, headers, body, fetchedAt);
   }
 }
 

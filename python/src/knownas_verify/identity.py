@@ -21,6 +21,7 @@ which are reported as listed and never probed.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from importlib import resources
@@ -39,7 +40,7 @@ from .fetch import (
     UrllibFetcher,
     check_subject,
 )
-from .result import UNKNOWN, UNREACHABLE, Check, Verification
+from .result import UNKNOWN, UNREACHABLE, Check, Outcome, Verification
 
 DOCUMENT_PATH = "/.well-known/agent-identity.json"
 DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"
@@ -56,6 +57,9 @@ CACHE_CAPS: Mapping[str, int] = {DOCUMENT_PATH: 60, DIRECTORY_PATH: 300}
 
 #: At most this many keys are read from a directory (draft section 6.7).
 MAX_DIRECTORY_KEYS = 16
+
+#: What a registered ``kty`` or ``crv`` value looks like.
+_TYPE_NAME = re.compile(r"[A-Za-z0-9-]{1,32}", re.ASCII)
 
 _SCHEMA: dict[str, Any] | None = None
 
@@ -98,6 +102,21 @@ def verify_identity(
     an open specification. ``now`` is the verifier's clock (UTC), used only to
     decide whether a published check has expired; it is stated in the result.
     """
+    return read_identity(subject, fetcher=fetcher, now=now, providers=providers, timeout=timeout)
+
+
+def read_identity(
+    subject: str,
+    *,
+    fetcher: Fetcher | None,
+    now: datetime | None,
+    providers: tuple[str, ...] | None,
+    timeout: float,
+    directory: Check | None = None,
+) -> Verification:
+    """:func:`verify_identity`, for a caller that has already read the key
+    directory. ``directory`` is that check, reported as it is, so a result
+    describes the key set its signature was checked against."""
     clock = now or datetime.now(UTC)
     observed_at = clock.isoformat(timespec="seconds").replace("+00:00", "Z")
     fetch = fetcher or default_fetcher()
@@ -197,7 +216,7 @@ def verify_identity(
                 checks.extend(_owner_checks(document, clock))
 
     directory_url = f"https://{host}{DIRECTORY_PATH}"
-    checks.append(_directory_check(fetch, directory_url, timeout))
+    checks.append(directory or read_directory(fetch, directory_url, timeout)[0])
 
     statement_url = f"https://{host}{STATEMENT_PATH}"
     checks.append(_statement_check(fetch, statement_url, timeout))
@@ -346,79 +365,79 @@ def _parse_time(value: str) -> datetime | None:
     return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
 
 
-def _directory_check(fetch: Fetcher, url: str, timeout: float) -> Check:
-    check, _ = read_directory(fetch, url, timeout)
-    return check
+def read_directory(
+    fetch: Fetcher, url: str, timeout: float
+) -> tuple[Check, list[dict[str, Any]], dict[str, str]]:
+    """Fetch and validate a key directory: the check, the Ed25519 keys, and the
+    ``kid`` and type of each key that was skipped.
 
-
-def read_directory(fetch: Fetcher, url: str, timeout: float) -> tuple[Check, list[dict[str, Any]]]:
-    """Fetch and validate a key directory. The keys are returned only when the
-    check is ``verified``; otherwise the list is empty and the check says why.
-    A 404 or a failed fetch is a discovery failure, ``unverified``: it is not
+    A key of a type this library does not read is skipped, not an error (RFC
+    7517 section 5), so a signer can publish a newer key beside an Ed25519 one.
+    A key that claims to be Ed25519 and is malformed still makes the directory
+    ``invalid``. Keys are returned only when the check is ``verified``. A 404
+    or a failed fetch is a discovery failure, ``unverified``: it is not
     evidence about any key a verifier already holds (draft section 6.10)."""
     try:
         response = fetch.get(
             url, accept=DIRECTORY_MEDIA_TYPE, max_bytes=MAX_DIRECTORY_BYTES, timeout=timeout
         )
     except FetchError as error:
-        return (
-            Check("keys.directory", "unverified", f"discovery failed: {error.detail}", source=url),
-            [],
-        )
+        detail = f"discovery failed: {error.detail}"
+        return Check("keys.directory", "unverified", detail, source=url), [], {}
+
+    def result(outcome: Outcome, detail: str) -> Check:
+        return Check("keys.directory", outcome, detail, source=url, fetched_at=response.fetched_at)
+
     if response.status != 200:
-        return (
-            Check(
-                "keys.directory",
-                "unverified",
-                f"discovery failed: HTTP {response.status}",
-                source=url,
-            ),
-            [],
-        )
+        return result("unverified", f"discovery failed: HTTP {response.status}"), [], {}
     if _content_type(response) != DIRECTORY_MEDIA_TYPE:
-        return (
-            Check(
-                "keys.directory",
-                "invalid",
-                f"served as {_content_type(response)}, not {DIRECTORY_MEDIA_TYPE}",
-                source=url,
-            ),
-            [],
-        )
+        served = _content_type(response)
+        return result("invalid", f"served as {served}, not {DIRECTORY_MEDIA_TYPE}"), [], {}
     try:
         parsed = json.loads(response.body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        return Check("keys.directory", "invalid", f"not JSON: {error}", source=url), []
-    keys = parsed.get("keys") if isinstance(parsed, dict) else None
-    if not isinstance(keys, list):
-        return Check("keys.directory", "invalid", "no keys array", source=url), []
-    if len(keys) > MAX_DIRECTORY_KEYS:
-        return (
-            Check(
-                "keys.directory",
-                "invalid",
-                f"{len(keys)} keys; at most {MAX_DIRECTORY_KEYS} are read",
-                source=url,
-            ),
-            [],
-        )
-    for key in keys:
-        problem = _key_problem(key)
-        if problem:
-            return Check("keys.directory", "invalid", problem, source=url), []
+        return result("invalid", f"not JSON: {error}"), [], {}
+    entries = parsed.get("keys") if isinstance(parsed, dict) else None
+    if not isinstance(entries, list):
+        return result("invalid", "no keys array"), [], {}
+    if len(entries) > MAX_DIRECTORY_KEYS:
+        detail = f"{len(entries)} keys; at most {MAX_DIRECTORY_KEYS} are read"
+        return result("invalid", detail), [], {}
+
+    keys: list[dict[str, Any]] = []
+    skipped_types: list[str] = []
+    skipped: dict[str, str] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return result("invalid", "a key that is not an object"), [], {}
+        if not isinstance(entry.get("kty"), str):
+            return result("invalid", "a key without kty"), [], {}
+        if entry["kty"] != "OKP" or entry.get("crv") != "Ed25519":
+            kind = _key_type(entry)
+            skipped_types.append(kind)
+            if isinstance(entry.get("kid"), str):
+                skipped[entry["kid"]] = kind
+            continue
+        if not isinstance(entry.get("x"), str) or not isinstance(entry.get("kid"), str):
+            return result("invalid", "a key without x or kid"), [], {}
+        keys.append(entry)
+
     count = len(keys)
     detail = "no active keys" if count == 0 else f"{count} active key{'s' if count != 1 else ''}"
-    return Check("keys.directory", "verified", detail, source=url), list(keys)
+    if skipped_types:
+        kinds = ", ".join(sorted(set(skipped_types)))
+        detail += f" ({len(skipped_types)} skipped: unsupported type {kinds})"
+    return result("verified", detail), keys, skipped
 
 
-def _key_problem(key: Any) -> str | None:
-    if not isinstance(key, dict):
-        return "a key that is not an object"
-    if key.get("kty") != "OKP" or key.get("crv") != "Ed25519":
-        return f"unsupported key type {key.get('kty')!r}/{key.get('crv')!r}; only Ed25519 is read"
-    if not isinstance(key.get("x"), str) or not isinstance(key.get("kid"), str):
-        return "a key without x or kid"
-    return None
+def _key_type(key: Mapping[str, Any]) -> str:
+    """A key's type for a message: ``AKP``, ``EC/P-256``. The values are the
+    signer's, so anything that does not look like a registered name is not
+    repeated."""
+    names = [key["kty"]] + ([key["crv"]] if "crv" in key else [])
+    return "/".join(
+        n if isinstance(n, str) and _TYPE_NAME.fullmatch(n) else "unnamed" for n in names
+    )
 
 
 def _statement_check(fetch: Fetcher, url: str, timeout: float) -> Check:

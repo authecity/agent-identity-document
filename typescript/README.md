@@ -45,7 +45,7 @@ require(v, "request.signature", "owner.domain");
 `draft-ietf-webbotauth-httpsig-protocol-01`. A `Signature-Agent` value names
 an identity when it is the URL of the signer's key directory
 (`https://<host>/.well-known/http-message-signatures-directory`, what -01 has
-an agent send, fetched as sent) or a bare origin (`https://<host>`, the -00
+an agent send; a query on it is dropped before the fetch) or a bare origin (`https://<host>`, the -00
 form deployed signers still send, read as that directory and reported as
 such in `request.agent`). A key set at another path, or a member that carries
 parameters, is `unverified`. The key is looked up by the
@@ -55,7 +55,10 @@ signature covers, never by key alone; `created`, `expires`, `keyid` and
 the directory's `kid` must be the key's own thumbprint; a discovery failure
 is `unverified`, never `invalid`; published test keys are refused unless you
 pass `allowTestKeys: true` in a test. Only Ed25519 keys are read, through
-WebCrypto.
+WebCrypto; keys of other types are skipped and counted in `keys.directory`,
+and a signature by one is `unverified`. `keys.directory` carries
+`fetched_at`, when the key set was fetched: a signature result holds only as
+of that moment.
 
 ## What it reads, outcomes, limits
 

@@ -75,8 +75,8 @@ Which `Signature-Agent` values name an identity:
 
 - the URL of the signer's key directory,
   `https://<host>/.well-known/http-message-signatures-directory`. This is
-  what revision -01 of the protocol draft has an agent send, and it is
-  fetched as sent;
+  what revision -01 of the protocol draft has an agent send. A query on it
+  is dropped before the fetch, and `request.agent` says so;
 - a bare origin, `https://<host>`, which revision -00 resolved to that same
   directory and deployed signers still send. It is read that way, and
   `request.agent` says so;
@@ -90,7 +90,10 @@ key alone; `created`, `expires`, `keyid` and `tag="web-bot-auth"` are
 required and `expires` is enforced by your clock; the directory's `kid` must
 be the key's own thumbprint; a discovery failure is `unverified`, never
 `invalid`; published test keys are refused unless you pass
-`allow_test_keys=True` in a test. Only Ed25519 keys are read. The signature
+`allow_test_keys=True` in a test. Only Ed25519 keys are read; keys of other
+types are skipped and counted in `keys.directory`, and a signature by one is
+`unverified`. When a request carries several signatures, the first that can
+be checked is. The signature
 base is built per RFC 9421 section 2.5 and matches the draft's Appendix E.2
 vectors byte for byte (`../tests/vectors`).
 
@@ -117,7 +120,9 @@ link-local addresses, read at most 64 kB and wait at most 5 seconds. Caching
 honours `Cache-Control: max-age` up to the provider's own lifetimes (60 s for
 the document, 300 s for the directory), so a removed key stops verifying
 within that bound and not before; the library does not promise instant
-revocation.
+revocation. `keys.directory` carries `fetched_at`, when the key set was
+fetched: a signature result holds only as of that moment. (A custom fetcher
+that gives no time leaves the member out.)
 
 ## Install
 

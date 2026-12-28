@@ -12,7 +12,7 @@ export interface Fixture {
   now: string;
   responses: Record<
     string,
-    { status: number; headers?: Record<string, string>; body?: unknown } | { error: { kind: string; detail: string } }
+    { status: number; headers?: Record<string, string>; body?: unknown; fetched_at?: string } | { error: { kind: string; detail: string } }
   >;
 }
 
@@ -42,7 +42,7 @@ export function recorded(fixture: Fixture): RecordedFetcher {
     const raw = new TextEncoder().encode(typeof body === "string" ? body : JSON.stringify(body));
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(spec.headers ?? {})) headers[k.toLowerCase()] = v;
-    responses.set(url, new Fetched(spec.status, headers, raw));
+    responses.set(url, new Fetched(spec.status, headers, raw, spec.fetched_at));
   }
   return new RecordedFetcher(responses);
 }

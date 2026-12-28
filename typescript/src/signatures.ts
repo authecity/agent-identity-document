@@ -16,7 +16,7 @@
 
 import * as sf from "./sf.ts";
 import { FetchError, TIMEOUT_SECONDS, checkSubject, type Fetcher } from "./fetch.ts";
-import { DIRECTORY_PATH, defaultFetcher, observedAt, readDirectory, verifyIdentity } from "./identity.ts";
+import { DIRECTORY_PATH, defaultFetcher, observedAt, readDirectory, readIdentity } from "./identity.ts";
 import { UNREACHABLE, Verification, check, type Check, type Outcome } from "./result.ts";
 
 export const WEB_BOT_AUTH_TAG = "web-bot-auth";
@@ -94,11 +94,11 @@ export async function verifyRequest(request: Request, options: VerifyRequestOpti
     throw error;
   }
   const { host, directoryUrl } = named;
-  const [directoryCheck, keys] = await readDirectory(fetch, directoryUrl, timeout);
+  const [directoryCheck, keys, skipped] = await readDirectory(fetch, directoryUrl, timeout);
 
   let signature: Check;
   try {
-    signature = await verifyOne(request, selected, keys, directoryCheck, clock, options.allowTestKeys ?? false);
+    signature = await verifyOne(request, selected, keys, skipped, directoryCheck, clock, options.allowTestKeys ?? false);
   } catch (error) {
     if (error instanceof Invalid) signature = check("request.signature", "invalid", error.message, { source: directoryUrl });
     else if (error instanceof Unverified) {
@@ -106,7 +106,7 @@ export async function verifyRequest(request: Request, options: VerifyRequestOpti
     } else throw error;
   }
 
-  const identity = await verifyIdentity(host, { fetcher: fetch, now: clock, timeout });
+  const identity = await readIdentity(host, { fetcher: fetch, now: clock, timeout }, directoryCheck);
   return new Verification({
     subject: identity.subject,
     provider: identity.provider,
@@ -172,9 +172,18 @@ function select(request: Request, label: string | undefined): Selected {
       if (label !== undefined) throw new Invalid(`no Signature-Input for label ${pyRepr(label)}`);
       continue;
     }
-    if (label !== undefined || String(member.params.get("tag")) === WEB_BOT_AUTH_TAG) {
+    if (label !== undefined) {
       chosen = candidate;
       break;
+    }
+    if (String(member.params.get("tag")) === WEB_BOT_AUTH_TAG) {
+      // A signer may add a signature of a newer type beside an Ed25519 one,
+      // in either order; prefer the first that can be checked.
+      if (String(member.params.get("alg") ?? "ed25519") === "ed25519") {
+        chosen = candidate;
+        break;
+      }
+      chosen ??= candidate;
     }
   }
   if (chosen === undefined) throw new Unverified(`no signature carries tag=${pyRepr(WEB_BOT_AUTH_TAG)}`);
@@ -261,8 +270,11 @@ function directoryOf(agentValue: string): Named {
   }
   const directory = `https://${host}${DIRECTORY_PATH}`;
   if (parts.pathname === DIRECTORY_PATH) {
-    // Fetched as sent; the query is not part of the identifier (5.5).
-    return { host, directoryUrl: `${directory}${parts.search}`, form: `key directory URL, ${agentValue}` };
+    // The query is not part of the identifier, and an unauthenticated client
+    // must not choose what is cached under it (the working group's text after
+    // -01, its pull request 170).
+    const dropped = parts.search ? " (its query is dropped)" : "";
+    return { host, directoryUrl: directory, form: `key directory URL${dropped}, ${agentValue}` };
   }
   if (parts.pathname === "/" && !agentValue.includes("?")) {
     return {
@@ -280,6 +292,7 @@ async function verifyOne(
   request: Request,
   selected: Selected,
   keys: Record<string, unknown>[],
+  skipped: ReadonlyMap<string, string>,
   directoryCheck: Check,
   clock: Date,
   allowTestKeys: boolean,
@@ -304,7 +317,8 @@ async function verifyOne(
   if (created > nowS + MAX_CLOCK_SKEW_SECONDS) throw new Invalid(`created in the future (${iso(created)})`);
   const alg = params.get("alg");
   if (alg !== undefined && String(alg) !== "ed25519") {
-    throw new Invalid(`alg ${pyReprBare(alg)} is not supported; only ed25519 is`);
+    // Not evidence against the signature: this library cannot check it.
+    throw new Unverified(`alg ${pyRepr(String(alg))} is not supported; only ed25519 is`);
   }
 
   const names = inner.items.map((i) => String(i.value));
@@ -314,6 +328,10 @@ async function verifyOne(
 
   if (directoryCheck.outcome !== "verified") throw new Unverified(`key discovery failed: ${directoryCheck.detail ?? ""}`);
   const key = keys.find((k) => k["kid"] === kid);
+  const kind = skipped.get(kid);
+  if (key === undefined && kind !== undefined) {
+    throw new Unverified(`keyid ${kid.slice(0, 12)}… names a key of unsupported type ${kind}; only Ed25519 is read`);
+  }
   if (key === undefined) throw new Unverified(`keyid ${kid.slice(0, 12)}… is not in the signer's directory`);
   const thumbprint = await jwkThumbprint(key);
   if (thumbprint !== kid) {
